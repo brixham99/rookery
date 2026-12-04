@@ -15,7 +15,7 @@ in a double line behind you; then lead them home to the rookery on the point, wh
 colony is waiting (celebration, then a new summer with a new seed).
 
 Controls: left stick move (relative to camera), hold RT or A to toboggan (belly slide),
-right stick look around (springs back), Guide or Back+Start quit. Keyboard: WASD, Shift/Space, Esc.
+right stick look around (springs back), Back, Guide or Back+Start quit. Keyboard: WASD, Shift/Space, Esc.
 With no controller it plays itself (autopilot).
 Debug env: ROOKERY_SEED=n, ROOKERY_NOHUD=1.
 

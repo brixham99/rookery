@@ -599,7 +599,7 @@ static int init(mgs_app *app, int w, int h) {
     G.cam_yaw = G.yaw;
     G.cam = v3(G.pos.x - sinf(G.yaw) * 7, G.pos.y + 3.4f, G.pos.z - cosf(G.yaw) * 7);
     G.look = v3(G.pos.x + sinf(G.yaw) * 6.0f, G.pos.y + 1.4f, G.pos.z + cosf(G.yaw) * 6.0f);
-    printf("rookery: %dx%d. Left stick move, RT toboggan, B call, right stick look, Guide or Back+Start quits\n", w, h);
+    printf("rookery: %dx%d. Left stick move, RT toboggan, B call, right stick look, Back, Guide or Back+Start quits\n", w, h);
     return 0;
 }
 

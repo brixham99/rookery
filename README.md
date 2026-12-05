@@ -1,5 +1,11 @@
 # Rookery
 
+![A penguin walks toward a low sun across Antarctic snow, with one companion following, another ahead, and the rookery waiting on the ice; the HUD shows one of five friends found](screenshots/flock.png)
+
+| Belly-sliding | Across the snowfield |
+|:---:|:---:|
+| ![A penguin tobogganing downhill, leaving a spray of snow, with the ocean on the horizon](screenshots/toboggan.png) | ![A penguin stands on a ridge above pools of teal meltwater and open sea, with the friend HUD still empty](screenshots/snowfield.png) |
+
 Part of **Modern Game Studio**: small, bare-metal-style 3D games for the Raspberry Pi 5.
 Written in C with no SDL, no engine and no GPU API. Pixels go from our own software rasteriser
 straight into DRM/KMS dumb buffers at 480x270 (integer-upscaled to 1080p), and input is read raw

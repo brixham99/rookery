@@ -5,7 +5,8 @@ void main() {
     vec4 c = uVP * vec4(aP.xyz, 1.0);
     gl_Position = c;
     float px = aP.w * uRes.z * uRes.y * 0.5 / max(c.w, 0.05);
-    gl_PointSize = clamp(px, 1.0, 16.0);
+    float k = uRes.y / 270.0;
+    gl_PointSize = clamp(px, 1.0 * k, 16.0 * k);
     vS = px;
     vec3 col = aC.rgb;
 #ifdef LDR

@@ -249,7 +249,7 @@ typedef struct {
 } frame_ubo;
 
 static struct {
-    int iw, ih;
+    int iw, ih, pw, ph;       /* render size; post-pass (volume/bloom) reference size, MGS_POSTH */
     GLuint P_ter, P_sol, P_solS, P_wat, P_sky, P_vol, P_vblur, P_bri, P_fin, P_flat, P_pts, P_wx;
     GLint u_fin_night, u_flat_screen;
     GLuint ubo;
@@ -328,6 +328,7 @@ static void upload_world(void) {
 
 static void gpu_init(int iw, int ih) {
     R.iw = iw; R.ih = ih;
+    R.ph = mgs_env_int("MGS_POSTH", ih); R.pw = iw * R.ph / ih;
     R.P_ter = prog("terrain", S_rterrain_vs, S_rterrain_fs, 0, 1, 0);
     R.P_sol = prog("penguin", S_rsolid_vs, S_rsolid_fs, 0, 1, 0);
     R.P_solS = prog("penguin-shadow", S_rsolid_vs, S_rsolid_fs, 1, 0, 0);
@@ -368,7 +369,7 @@ static void gpu_init(int iw, int ih) {
     make_noise();
     R.texMap = tex2d(GL_RGBA16F, NG, NG, GL_RGBA, GL_FLOAT, GL_LINEAR, GL_CLAMP_TO_EDGE, 0);
 
-    R.shadowSize = 1024;
+    R.shadowSize = mgs_env_int("MGS_SHADOW", 1024);
     R.shadowTex = tex2d(GL_DEPTH_COMPONENT24, R.shadowSize, R.shadowSize, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, GL_LINEAR, GL_CLAMP_TO_EDGE, 0);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
@@ -377,9 +378,9 @@ static void gpu_init(int iw, int ih) {
     R.sceneTex = tex2d(GL_R11F_G11F_B10F, iw, ih, GL_RGB, GL_HALF_FLOAT, GL_LINEAR, C, 0);
     R.depthTex = tex2d(GL_DEPTH_COMPONENT24, iw, ih, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, GL_NEAREST, C, 0);
     R.sceneFbo = fbo(R.sceneTex, R.depthTex);
-    R.volTex = tex2d(GL_RGBA16F, iw / 3, ih / 3, GL_RGBA, GL_HALF_FLOAT, GL_LINEAR, C, 0); R.volFbo = fbo(R.volTex, 0);
-    R.vol2Tex = tex2d(GL_RGBA16F, iw / 3, ih / 3, GL_RGBA, GL_HALF_FLOAT, GL_LINEAR, C, 0); R.vol2Fbo = fbo(R.vol2Tex, 0);
-    R.b1Tex = tex2d(GL_R11F_G11F_B10F, iw / 4, ih / 4, GL_RGB, GL_HALF_FLOAT, GL_LINEAR, C, 0); R.b1Fbo = fbo(R.b1Tex, 0);
+    R.volTex = tex2d(GL_RGBA16F, R.pw / 3, R.ph / 3, GL_RGBA, GL_HALF_FLOAT, GL_LINEAR, C, 0); R.volFbo = fbo(R.volTex, 0);
+    R.vol2Tex = tex2d(GL_RGBA16F, R.pw / 3, R.ph / 3, GL_RGBA, GL_HALF_FLOAT, GL_LINEAR, C, 0); R.vol2Fbo = fbo(R.vol2Tex, 0);
+    R.b1Tex = tex2d(GL_R11F_G11F_B10F, R.pw / 4, R.ph / 4, GL_RGB, GL_HALF_FLOAT, GL_LINEAR, C, 0); R.b1Fbo = fbo(R.b1Tex, 0);
     R.ldrTex = tex2d(GL_RGBA8, iw, ih, GL_RGBA, GL_UNSIGNED_BYTE, GL_NEAREST, C, 0); R.ldrFbo = fbo(R.ldrTex, 0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
@@ -516,6 +517,8 @@ static void gl_render(void) {
     glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, R.texMap);
     glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, 0);
 
+    mgs_gl_linewidth(R.ih / 270.0f);
+    mgs_gl_mark(0);
     /* ---- pass 1: sun shadow map, every frame ---- */
     glDisable(GL_BLEND); glDisable(GL_CULL_FACE);
     glBindFramebuffer(GL_FRAMEBUFFER, R.shadowFbo);
@@ -526,6 +529,7 @@ static void gl_render(void) {
     if (ng) { glUseProgram(R.P_solS); glBindVertexArray(R.vaoG); glDrawElements(GL_TRIANGLES, ng, GL_UNSIGNED_INT, 0); R.stris += ng / 3; }
     glDisable(GL_POLYGON_OFFSET_FILL);
 
+    mgs_gl_mark(1);
     /* ---- pass 2: the snowfield, lit per pixel, into a small HDR target ---- */
     glBindFramebuffer(GL_FRAMEBUFFER, R.sceneFbo);
     glViewport(0, 0, R.iw, R.ih);
@@ -606,20 +610,23 @@ static void gl_render(void) {
     glDepthMask(GL_TRUE);
     glDisable(GL_DEPTH_TEST);
 
+    mgs_gl_mark(2);
     /* ---- pass 3: polar haze, sun glare and blowing snow at 1/3 res, softened (post shaders shared with Understorey) ---- */
     glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, R.depthTex);
-    glViewport(0, 0, R.iw / 3, R.ih / 3);
+    glViewport(0, 0, R.pw / 3, R.ph / 3);
     glBindFramebuffer(GL_FRAMEBUFFER, R.volFbo);
     glUseProgram(R.P_vol); quad_pass();
     glBindFramebuffer(GL_FRAMEBUFFER, R.vol2Fbo);
     glUseProgram(R.P_vblur);
     glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_2D, R.volTex); quad_pass();
     glBindTexture(GL_TEXTURE_2D, R.vol2Tex);
+    mgs_gl_mark(3);
     /* ---- pass 4: bloom at quarter res (ice glare, sparkle, the sun) ---- */
-    glViewport(0, 0, R.iw / 4, R.ih / 4);
+    glViewport(0, 0, R.pw / 4, R.ph / 4);
     glBindFramebuffer(GL_FRAMEBUFFER, R.b1Fbo);
     glUseProgram(R.P_bri);
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, R.sceneTex); quad_pass();
+    mgs_gl_mark(4);
     /* ---- pass 5: composite + tone map + grade into the LDR target, then snow and the HUD ---- */
     glViewport(0, 0, R.iw, R.ih);
     glBindFramebuffer(GL_FRAMEBUFFER, R.ldrFbo);     /* always the LDR target: GL framebuffers are bottom-up, the scanout is top-down, present() flips */
@@ -636,7 +643,7 @@ static void gl_render(void) {
     if (!G.nohud) {
         glUseProgram(R.P_flat); glUniform2f(R.u_flat_screen, R.iw, R.ih);
         glBindVertexArray(R.vaoFlat); glBindBuffer(GL_ARRAY_BUFFER, R.vboFlat); nhud = 0;
-        int s = R.ih / 270; if (s < 1) s = 1;
+        float s = R.ih / 270.0f; if (s < 1) s = 1;      /* HUD scales with the render height */
         for (int k = 0; k < NLOST; k++) {
             int x = (6 + k * 11) * s, y = 6 * s;
             hud_rect(x + 1 * s, y, 5 * s, 8 * s, k < G.nf ? 0x1C1E2A : 0x7A88A0);
@@ -686,13 +693,14 @@ static void on_quit(int s) { (void)s; g_quit = 1; }
 static void on_crash(int s) { mgs_gl_emergency(); signal(s, SIG_DFL); raise(s); }
 
 int main(int argc, char **argv) {
+    mgs_gl_set_default_res(960, 540);      /* built-in render size (MGS_RES overrides; --height restores the old 270-line behaviour) */
     int headless = 0, ih = 270, shot_frame = 120, burst = 1, bench = 0, hold = 0, stick = 0;
     float stick_x = 0;
     double seconds = 0; const char *shot = 0, *rawp = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : 0;
         if (!strcmp(a, "--headless")) headless = 1;
-        else if (!strcmp(a, "--height") && v) { ih = atoi(v); i++; }
+        else if (!strcmp(a, "--height") && v) { ih = atoi(v); mgs_gl_set_default_res(0, 0); i++; }
         else if (!strcmp(a, "--seconds") && v) { seconds = atof(v); i++; }
         else if (!strcmp(a, "--shot") && v) { shot = v; i++; }
         else if (!strcmp(a, "--shot-frame") && v) { shot_frame = atoi(v); i++; }
@@ -704,7 +712,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--stick") && v) { stick = 1; stick_x = (float)atof(v); i++; }
         else if (!strcmp(a, "--help") || !strcmp(a, "-h")) {
             printf("usage: %s [--headless] [--seconds S] [--shot out.ppm|DIR] [--shot-frame N] [--burst K]\n"
-                   "          [--height 270|360] [--raw out.rgb] [--bench] [--pg-cam DIST] [--stick LX]\n", argv[0]);
+                   "          [--height H] (MGS_RES=WxH, MGS_SHADOW=N, MGS_POSTH=N override the defaults) [--raw out.rgb] [--bench] [--pg-cam DIST] [--stick LX]\n", argv[0]);
             return 0;
         }
     }
@@ -713,9 +721,12 @@ int main(int argc, char **argv) {
     setvbuf(stdout, 0, _IOLBF, 0);
 
     mgs_gl g;
+    int ew = 0, eh = 0, envres = mgs_gl_env_res(&ew, &eh);      /* MGS_RES=WxH overrides --height */
+    if (envres) ih = eh;
     if (mgs_gl_open(&g, headless, ih)) return 1;
     int iw = ih * 16 / 9;
     if (!headless && g.h > 0) iw = (int)((float)ih * g.w / g.h + 0.5f) & ~1;
+    if (headless && envres) iw = ew;
     init(0, iw, ih);
     g_proj = m4_perspective(FOV, (float)iw / ih, 0.1f, 3200.0f);
     gl_build_world();
@@ -728,6 +739,7 @@ int main(int argc, char **argv) {
     FILE *raw = rawp ? fopen(rawp, "wb") : 0;
     uint32_t seed_seen = G.seed;
     const double DT = 1.0 / 60.0;
+    { long sk = mgs_env_int("MGS_SKIP", 0); mgs_input z; memset(&z, 0, sizeof z); for (long i = 0; i < sk; i++) update(0, &z, (float)DT); }
     double start = now_s(), prev = start, acc = 0, stat_t = start, rsum = 0, rmax = 0;
     long frame = 0, sframes = 0, tri_sum = 0, stri_sum = 0;
     while (!g_quit && !in.quit) {
@@ -747,7 +759,7 @@ int main(int argc, char **argv) {
             prev = now_s(); acc = 0;
         }
         double r0 = now_s();
-        gl_render();
+        gl_render(); mgs_gl_mark(5);
         if (bench) glFinish();
         double rms = (now_s() - r0) * 1000;
         rsum += rms; if (rms > rmax) rmax = rms;
@@ -772,6 +784,7 @@ int main(int argc, char **argv) {
         }
         if (raw) fwrite(read_frame(), 3, (size_t)iw * ih, raw);
         if (!headless) present(&g);
+        mgs_gl_tick();
         frame++; sframes++;
         double t = now_s();
         if (t - stat_t >= 2.0) {

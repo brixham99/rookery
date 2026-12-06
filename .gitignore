@@ -1,5 +1,6 @@
 bin/
 obj/
+obj-gl/
 shots/
 *.ppm
 *.mp4

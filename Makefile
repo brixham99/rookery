@@ -1,4 +1,7 @@
-# Modern Game Studio - build natively on the Pi 5:  make        (or: make run / make shot)
+# Rookery - Modern Game Studio
+# Build natively on the Raspberry Pi 5:  make        (or: make run / make shot)
+# Needs: libgbm-dev libegl-dev libgles-dev libdrm-dev
+# Post/HUD/lighting shaders shared with Understorey are vendored in games/rookery/shaders.
 CC      ?= gcc
 ARCH    := $(shell uname -m)
 ifeq ($(ARCH),aarch64)
@@ -9,26 +12,34 @@ endif
 CFLAGS  ?= -O2 -pipe $(CPUFLAGS) -ffast-math -std=c11 -D_GNU_SOURCE -Wall -Wextra -Wno-unused-parameter
 LDLIBS  := -lm
 
-ENGINE  := engine/display.c engine/input.c engine/raster.c engine/noise.c engine/loop.c
-EOBJ    := $(ENGINE:%.c=obj/%.o)
-GAMES   := rookery
+all: bin/rookery
 
-all: $(GAMES:%=bin/%)
+# World and game logic come from games/rookery-sw (the software original); its
+# rasteriser is linked away. The GPU game is what bin/rookery and play.sh launch.
+GLLIBS   := -lEGL -lGLESv2 -lgbm -ldrm
+GLCFLAGS := $(subst -O2,-Os,$(CFLAGS)) -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-stack-protector -I/usr/include/libdrm -ffunction-sections -fdata-sections -Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable
+GLENGINE := engine/gl.c engine/input.c engine/noise.c engine/loop.c engine/display.c engine/raster.c
+GLEOBJ   := $(GLENGINE:%.c=obj-gl/%.o)
+RGLSHADERS := $(sort $(wildcard games/rookery/shaders/*))
 
-obj/%.o: %.c engine/*.h
+obj-gl/engine/%.o: engine/%.c engine/*.h
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -Iengine -c $< -o $@
+	$(CC) $(GLCFLAGS) -Iengine -c $< -o $@
 
-obj/libmgs.a: $(EOBJ)
-	ar rcs $@ $^
+obj-gl/rookery/shaders.h: $(RGLSHADERS)
+	@mkdir -p $(dir $@)
+	@for f in $(RGLSHADERS); do n=$$(basename $$f | tr '.-' '__'); echo "static const char S_$$n[] ="; \
+	  sed -e 's,/\*.*\*/,,g' -e 's/^[ \t]*//' -e 's/[ \t]*$$//' -e '/^$$/d' \
+	      -e 's# *\([]+=*/<>,;:?(){}\&|![-]\) *#\1#g' -e 's/"/\\"/g' -e 's/^/"/' -e 's/$$/\\n"/' $$f; echo ";"; done > $@
 
-define GAME_RULE
-bin/$(1): obj/games/$(1)/$(1).o obj/libmgs.a
+obj-gl/games/rookery/rookery.o: games/rookery/rookery.c games/rookery-sw/rookery.c obj-gl/rookery/shaders.h engine/*.h
+	@mkdir -p $(dir $@)
+	$(CC) $(GLCFLAGS) -Iengine -Iobj-gl/rookery -c $< -o $@
+
+bin/rookery: obj-gl/games/rookery/rookery.o $(GLEOBJ)
 	@mkdir -p bin
-	$$(CC) $$(CFLAGS) -o $$@ $$^ $$(LDLIBS)
-	strip $$@
-endef
-$(foreach g,$(GAMES),$(eval $(call GAME_RULE,$(g))))
+	$(CC) $(GLCFLAGS) -Wl,--gc-sections -Wl,-z,max-page-size=16384 -Wl,-z,norelro -Wl,-z,common-page-size=64 -Wl,--hash-style=gnu -Wl,--build-id=none -o $@ $^ $(LDLIBS) $(GLLIBS)
+	strip $@
 
 .SECONDARY:
 
@@ -42,6 +53,6 @@ size: all
 	@ls -l bin/ && du -ch engine games | tail -1
 
 clean:
-	rm -rf obj bin
+	rm -rf obj obj-gl bin
 
 .PHONY: all run shot size clean

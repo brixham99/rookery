@@ -611,7 +611,7 @@ static float ground_speed_factor(float x, float z) {
 static void update(mgs_app *app, const mgs_input *in, float dt) {
     (void)app;
     G.t += dt;
-    float lx = in->lx, ly = in->ly;
+    float lx = -in->lx, ly = in->ly;     /* camera looks down +Z at yaw 0, so screen-right is -X; invert stick X so left is left */
     int slide_btn = in->rt > 0.3f || (in->held & MGS_A);
     G.autopilot = !in->pad_connected && !in->kbd_connected;
 

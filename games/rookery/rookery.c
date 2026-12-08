@@ -689,12 +689,26 @@ static uint8_t *read_frame(void) {
 }
 
 static volatile sig_atomic_t g_quit;
+#ifdef ROOKERY_SOUND
+#include "sound.c"
+static FILE *g_wav; static long g_wavn;
+static void wav_hdr(FILE *f, long frames) {
+    uint32_t db = (uint32_t)frames * 4, h[11] = { 0x46464952u, 36 + db, 0x45564157u, 0x20746d66u, 16, 0x00020001u, MGS_SR, MGS_SR * 4, 0x00100004u, 0x61746164u, db };
+    fseek(f, 0, SEEK_SET); fwrite(h, 4, 11, f);
+}
+static void snd_step(void) {
+    snd_frame();
+    if (g_wav) { int16_t b[800 * 2]; mgs_audio_render(b, 800); fwrite(b, 4, 800, g_wav); g_wavn += 800; }
+}
+#else
+static void snd_step(void) {}
+#endif
 static void on_quit(int s) { (void)s; g_quit = 1; }
 static void on_crash(int s) { mgs_gl_emergency(); signal(s, SIG_DFL); raise(s); }
 
 int main(int argc, char **argv) {
     mgs_gl_set_default_res(960, 540);      /* built-in render size (MGS_RES overrides; --height restores the old 270-line behaviour) */
-    int headless = 0, ih = 270, shot_frame = 120, burst = 1, bench = 0, hold = 0, stick = 0;
+    int headless = 0, ih = 270, shot_frame = 120, burst = 1, bench = 0, hold = 0, stick = 0, slide = 0;
     float stick_x = 0;
     double seconds = 0; const char *shot = 0, *rawp = 0;
     for (int i = 1; i < argc; i++) {
@@ -710,9 +724,13 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--hold")) hold = 1;
         else if (!strcmp(a, "--pg-cam") && v) { g_cam_close = (float)atof(v); i++; }
         else if (!strcmp(a, "--stick") && v) { stick = 1; stick_x = (float)atof(v); i++; }
+        else if (!strcmp(a, "--slide")) slide = 1;
+#ifdef ROOKERY_SOUND
+        else if (!strcmp(a, "--wav") && v) { g_wav = fopen(v, "wb"); if (g_wav) wav_hdr(g_wav, 0); i++; }
+#endif
         else if (!strcmp(a, "--help") || !strcmp(a, "-h")) {
             printf("usage: %s [--headless] [--seconds S] [--shot out.ppm|DIR] [--shot-frame N] [--burst K]\n"
-                   "          [--height H] (MGS_RES=WxH, MGS_SHADOW=N, MGS_POSTH=N override the defaults) [--raw out.rgb] [--bench] [--pg-cam DIST] [--stick LX]\n", argv[0]);
+                   "          [--height H] (MGS_RES=WxH, MGS_SHADOW=N, MGS_POSTH=N override the defaults) [--raw out.rgb] [--wav out.wav] [--bench] [--pg-cam DIST] [--stick LX [--slide]]\n", argv[0]);
             return 0;
         }
     }
@@ -736,10 +754,19 @@ int main(int argc, char **argv) {
 
     mgs_input in; memset(&in, 0, sizeof in);
     if (!headless) mgs_input_init(&in);
+#ifdef ROOKERY_SOUND
+    if (!headless || g_wav) snd_start(!headless);
+    printf("rookery: procedural sound %s (Start toggles mute; MGS_VOLUME=0..4, MGS_MUTE=1)\n", SG.on ? "on" : "off");
+    float autocall = getenv("ROOKERY_AUTOCALL") ? (float)atof(getenv("ROOKERY_AUTOCALL")) : 0;   /* test: press B every N s */
+    long ticks = 0;
+#endif
     FILE *raw = rawp ? fopen(rawp, "wb") : 0;
     uint32_t seed_seen = G.seed;
     const double DT = 1.0 / 60.0;
     { long sk = mgs_env_int("MGS_SKIP", 0); mgs_input z; memset(&z, 0, sizeof z); for (long i = 0; i < sk; i++) update(0, &z, (float)DT); }
+#ifdef ROOKERY_SOUND
+    if (SG.on) snd_sync();
+#endif
     double start = now_s(), prev = start, acc = 0, stat_t = start, rsum = 0, rmax = 0;
     long frame = 0, sframes = 0, tri_sum = 0, stri_sum = 0;
     while (!g_quit && !in.quit) {
@@ -748,10 +775,14 @@ int main(int argc, char **argv) {
         else { double d = now - prev; acc += d > 0.25 ? 0.25 : d; }
         prev = now;
         if (!headless) mgs_input_poll(&in, now);
-        if (stick) { in.lx = stick_x; in.ly = 0; in.pad_connected = 1; }     /* test: hold the left stick */
+        if (stick) { in.lx = stick_x; in.ly = 0; in.pad_connected = 1; in.rt = slide; }     /* test: hold the left stick (and RT) */
         int stepped = 0;
         if (hold && shot && frame > shot_frame) acc = 0;
-        while (acc >= DT) { update(0, &in, (float)DT); acc -= DT; stepped = 1; }
+#ifdef ROOKERY_SOUND
+        if (autocall > 0 && acc >= DT && (ticks += 1) % (long)(autocall * 60) == 0) in.pressed |= MGS_B;
+        if (in.pressed & MGS_START) mgs_audio_toggle_mute();
+#endif
+        while (acc >= DT) { update(0, &in, (float)DT); snd_step(); acc -= DT; stepped = 1; }
         if (stepped) mgs_input_clear_pressed(&in);
         if (G.seed != seed_seen) {        /* a new summer: upload the new snowfield */
             seed_seen = G.seed;
@@ -799,6 +830,10 @@ int main(int argc, char **argv) {
     double wall = now_s() - start;
     printf("rookery: %ld frames in %.1f s (%.1f fps)\n", frame, wall, frame / wall);
     if (raw) fclose(raw);
+#ifdef ROOKERY_SOUND
+    mgs_audio_close();
+    if (g_wav) { wav_hdr(g_wav, g_wavn); fclose(g_wav); printf("rookery: wrote %.1f s of audio\n", g_wavn / (double)MGS_SR); }
+#endif
     if (!headless) mgs_input_close(&in);
     mgs_gl_flipstats(); mgs_gl_close(&g);
     return 0;

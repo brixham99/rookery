@@ -84,3 +84,21 @@ in the background and comes back when the game quits.
 
 
 © 2026 Optica Technology Design. Made in England.
+
+## Sound
+No sample data: every sound is synthesised at run time from the shared procedural audio
+engine (`engine/audio.c`): a pool of synth voices, 3D placement and a light reverb.
+What you hear: a soft pat and claw tap on each waddle step (a glassy ring on blue ice,
+a crunch on snow, a wet splat in meltwater pools; the penguins following behind patter
+along, quieter), a belly-flop and a slide whoosh that follows your speed (smooth on ice,
+gritty on snow, slushy with bubbles through pools), and brassy two-voice penguin honks:
+your own head-up display call (B), each lost penguin's answering voice, chatter from
+the followers, an excited duet on a reunion, and the rookery murmur of adults and
+peeping chicks that grows as you near home and erupts when the flock is reunited.
+Underneath sit a gentle polar wind and a slow sea swell near the shore.
+
+The audio thread writes 48 kHz stereo to the TV's HDMI sound, through PipeWire
+(libpulse-simple) if it is running, otherwise ALSA. Both libraries are loaded at run
+time, so there is no extra package to build against. If there is no device the game
+runs mute. Start on the pad toggles mute; `MGS_VOLUME` sets the level (0..4).
+`--wav file` (with `--headless`) writes the same synth to a WAV.

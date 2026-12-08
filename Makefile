@@ -32,13 +32,15 @@ obj-gl/rookery/shaders.h: $(RGLSHADERS)
 	  sed -e 's,/\*.*\*/,,g' -e 's/^[ \t]*//' -e 's/[ \t]*$$//' -e '/^$$/d' \
 	      -e 's# *\([]+=*/<>,;:?(){}\&|![-]\) *#\1#g' -e 's/"/\\"/g' -e 's/^/"/' -e 's/$$/\\n"/' $$f; echo ";"; done > $@
 
-obj-gl/games/rookery/rookery.o: games/rookery/rookery.c games/rookery-sw/rookery.c obj-gl/rookery/shaders.h engine/*.h
+# Procedural sound is compiled in (engine/audio.c, games/rookery/sound.c).
+# libpulse-simple / ALSA are dlopen()ed at run time; no extra build deps.
+obj-gl/games/rookery/rookery.o: games/rookery/rookery.c games/rookery/sound.c games/rookery-sw/rookery.c obj-gl/rookery/shaders.h engine/*.h
 	@mkdir -p $(dir $@)
-	$(CC) $(GLCFLAGS) -Iengine -Iobj-gl/rookery -c $< -o $@
+	$(CC) $(GLCFLAGS) -DROOKERY_SOUND -Iengine -Iobj-gl/rookery -c $< -o $@
 
-bin/rookery: obj-gl/games/rookery/rookery.o $(GLEOBJ)
+bin/rookery: obj-gl/games/rookery/rookery.o obj-gl/engine/audio.o $(GLEOBJ)
 	@mkdir -p bin
-	$(CC) $(GLCFLAGS) -Wl,--gc-sections -Wl,-z,max-page-size=16384 -Wl,-z,norelro -Wl,-z,common-page-size=64 -Wl,--hash-style=gnu -Wl,--build-id=none -o $@ $^ $(LDLIBS) $(GLLIBS)
+	$(CC) $(GLCFLAGS) -Wl,--gc-sections -Wl,-z,max-page-size=16384 -Wl,-z,norelro -Wl,-z,common-page-size=64 -Wl,--hash-style=gnu -Wl,--build-id=none -o $@ $^ $(LDLIBS) $(GLLIBS) -lpthread
 	strip $@
 
 .SECONDARY:
